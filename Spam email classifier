@@ -1,0 +1,82 @@
+import pandas as pd
+import numpy as np
+from sklearn.model_selection import train_test_split
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.naive_bayes import MultinomialNB
+from sklearn.svm import SVC
+from sklearn.metrics import accuracy_score, classification_report, confusion_matrix
+
+# ---------------------------------------------------------
+# 1. Sample Dataset Creation
+# ---------------------------------------------------------
+data = {
+    'text': [
+        "Congratulations! You won a $1,000 gift card. Click here to claim.",
+        "Hey, are we still meeting for lunch today?",
+        "URGENT: Your account has been compromised. Verify password now.",
+        "Please find the project status report attached.",
+        "Win big prizes instantly! Free entry into the raffle.",
+        "Can you send over the updated slides for tomorrow's presentation?",
+        "Earn $5,000 a week working from home! No experience required.",
+        "Don't forget to buy milk on your way back home."
+    ],
+    'label': ['spam', 'ham', 'spam', 'ham', 'spam', 'ham', 'spam', 'ham']
+}
+
+df = pd.DataFrame(data)
+
+# Map labels to binary values (1 for spam, 0 for ham)
+df['label_num'] = df['label'].map({'ham': 0, 'spam': 1})
+
+# ---------------------------------------------------------
+# 2. Data Preprocessing & Splitting
+# ---------------------------------------------------------
+X = df['text']
+y = df['label_num']
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.25, random_state=42
+)
+
+# Extract TF-IDF features from raw text
+vectorizer = TfidfVectorizer(stop_words='english', lowercase=True)
+X_train_tfidf = vectorizer.fit_transform(X_train)
+X_test_tfidf = vectorizer.transform(X_test)
+
+# ---------------------------------------------------------
+# 3. Model 1: Multinomial Naive Bayes
+# ---------------------------------------------------------
+nb_model = MultinomialNB()
+nb_model.fit(X_train_tfidf, y_train)
+
+nb_preds = nb_model.predict(X_test_tfidf)
+print("=== Naive Bayes Evaluation ===")
+print("Accuracy:", accuracy_score(y_test, nb_preds))
+print(classification_report(y_test, nb_preds, zero_division=0))
+
+# ---------------------------------------------------------
+# 4. Model 2: Support Vector Machine (SVM)
+# ---------------------------------------------------------
+svm_model = SVC(kernel='linear', C=1.0)
+svm_model.fit(X_train_tfidf, y_train)
+
+svm_preds = svm_model.predict(X_test_tfidf)
+print("=== SVM Evaluation ===")
+print("Accuracy:", accuracy_score(y_test, svm_preds))
+print(classification_report(y_test, svm_preds, zero_division=0))
+
+# ---------------------------------------------------------
+# 5. Predict on New Custom Messages
+# ---------------------------------------------------------
+new_emails = [
+    "Claim your free holiday package now!",
+    "Hi Aditya, let me know when you finish reviewing the code."
+]
+
+new_emails_tfidf = vectorizer.transform(new_emails)
+predictions = svm_model.predict(new_emails_tfidf)
+
+print("\n=== Custom Predictions (using SVM) ===")
+for email, pred in zip(new_emails, predictions):
+    status = "Spam" if pred == 1 else "Legitimate (Ham)"
+    print(f"Email: '{email}' --> Result: {status}")

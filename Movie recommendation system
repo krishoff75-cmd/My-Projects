@@ -1,0 +1,142 @@
+import numpy as np
+import pandas as pd
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.metrics.pairwise import cosine_similarity
+
+# ==========================================
+# 1. SAMPLE DATASET CREATION
+# ==========================================
+
+# Movie metadata for Content-Based Filtering
+movies_df = pd.DataFrame(
+    [
+        {
+            "movie_id": 101,
+            "title": "The Dark Knight",
+            "genres": "Action Crime Drama",
+        },
+        {
+            "movie_id": 102,
+            "title": "Inception",
+            "genres": "Action Adventure Sci-Fi",
+        },
+        {"movie_id": 103, "title": "Interstellar", "genres": "Adventure Drama Sci-Fi"},
+        {
+            "movie_id": 104,
+            "title": "The Godfather",
+            "genres": "Crime Drama",
+        },
+        {"movie_id": 105, "title": "Pulp Fiction", "genres": "Crime Drama"},
+        {"movie_id": 106, "title": "Avengers", "genres": "Action Adventure Sci-Fi"},
+    ]
+)
+
+# User rating data for Collaborative Filtering
+ratings_df = pd.DataFrame(
+    [
+        {"user_id": 1, "movie_id": 101, "rating": 5},
+        {"user_id": 1, "movie_id": 102, "rating": 5},
+        {"user_id": 1, "movie_id": 103, "rating": 4},
+        {"user_id": 2, "movie_id": 101, "rating": 5},
+        {"user_id": 2, "movie_id": 104, "rating": 5},
+        {"user_id": 2, "movie_id": 105, "rating": 4},
+        {"user_id": 3, "movie_id": 102, "rating": 4},
+        {"user_id": 3, "movie_id": 103, "rating": 5},
+        {"user_id": 3, "movie_id": 106, "rating": 5},
+        {"user_id": 4, "movie_id": 104, "rating": 5},
+        {"user_id": 4, "movie_id": 105, "rating": 5},
+    ]
+)
+
+
+# ==========================================
+# 2. TECHNIQUE 1: CONTENT-BASED FILTERING
+# Matches movies based on plot/genre similarity
+# ==========================================
+
+
+def recommend_content_based(movie_title, top_n=3):
+    """Recommends movies similar to a given movie based on genres."""
+    # Convert text genres to numeric TF-IDF vectors
+    tfidf = TfidfVectorizer()
+    tfidf_matrix = tfidf.fit_transform(movies_df["genres"])
+
+    # Compute pairwise similarity scores between all movies
+    similarity_matrix = cosine_similarity(tfidf_matrix, tfidf_matrix)
+
+    # Get index of the target movie
+    idx = movies_df[movies_df["title"] == movie_title].index[0]
+
+    # Get similarity scores for all movies with the given movie
+    scores = list(enumerate(similarity_matrix[idx]))
+
+    # Sort movies by highest similarity (excluding the input movie itself)
+    scores = sorted(scores, key=lambda x: x[1], reverse=True)
+    top_indices = [i[0] for i in scores[1 : top_n + 1]]
+
+    return movies_df[["title", "genres"]].iloc[top_indices]
+
+
+# ==========================================
+# 3. TECHNIQUE 2: COLLABORATIVE FILTERING
+# Finds users with similar tastes and recommends what they liked
+# ==========================================
+
+
+def recommend_collaborative(target_user_id, top_n=3):
+    """Recommends unwatched movies based on ratings of similar users."""
+    # Create User-Item Matrix (Rows = Users, Columns = Movies)
+    user_item_matrix = ratings_df.pivot(
+        index="user_id", columns="movie_id", values="rating"
+    ).fillna(0)
+
+    # Calculate similarity between all users based on rating patterns
+    user_similarity = cosine_similarity(user_item_matrix)
+    user_sim_df = pd.DataFrame(
+        user_similarity,
+        index=user_item_matrix.index,
+        columns=user_item_matrix.index,
+    )
+
+    # Find top similar users (excluding the target user)
+    similar_users = user_sim_df[target_user_id].sort_values(ascending=False)[
+        1:
+    ]
+
+    # Find movies target user hasn't rated yet
+    user_ratings = user_item_matrix.loc[target_user_id]
+    unseen_movies = user_ratings[user_ratings == 0].index
+
+    # Predict rating for unseen movies weighted by user similarity
+    movie_scores = {}
+    for movie in unseen_movies:
+        weighted_rating_sum = 0
+        similarity_sum = 0
+
+        for sim_user, sim_score in similar_users.items():
+            rating = user_item_matrix.loc[sim_user, movie]
+            if rating > 0:
+                weighted_rating_sum += sim_score * rating
+                similarity_sum += sim_score
+
+        if similarity_sum > 0:
+            movie_scores[movie] = weighted_rating_sum / similarity_sum
+
+    # Sort predicted scores and return recommendations
+    recommended_ids = sorted(
+        movie_scores, key=movie_scores.get, reverse=True
+    )[:top_n]
+    return movies_df[movies_df["movie_id"].isin(recommended_ids)][
+        ["movie_id", "title", "genres"]
+    ]
+
+
+# ==========================================
+# 4. RUNNING THE SYSTEM
+# ==========================================
+
+print("=== Content-Based Recommendations for 'Inception' ===")
+print(recommend_content_based("Inception", top_n=2))
+
+print("\n=== Collaborative Recommendations for User 1 ===")
+print(recommend_collaborative(target_user_id=1, top_n=2))
